@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NFT Gallery</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,700;1,14..32,700&display=swap');
+
+/* Box-sizing fix applied globally */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: #000;
+}
+
+body {
+  font-family: "Inter", Arial, sans-serif;
+  font-weight: 700;
+  overflow: hidden;
+  color: #fff;
+  -webkit-font-smoothing: antialiased;
+}
+
+.gallery {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  scroll-snap-type: y mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+.header-card {
+  background: #000;
+  color: #fff;
+  padding: 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-snap-align: start;
+}
+
+.card, .collection-row {
+  flex: 0 0 100vh;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  scroll-snap-align: start;
+}
+
+.card {
+  align-items: center;
+  justify-content: center;
+  background: #111;
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.8s ease, transform 0.5s ease;
+  position: relative;
+  transform: translateY(20px);
+}
+
+.card.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.card img, .card video, .card iframe {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+
+.card.loaded img,
+.card.loaded video {
+  opacity: 1;
+}
+
+.card iframe {
+  border: none;
+  opacity: 1;
+}
+
+.card h3 {
+  font-size: clamp(16px, 2vw, 24px); /* Responsive font size */
+  margin: 0;
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.6);
+  color: #fff;
+  padding: 10px 20px;
+  opacity: 0;
+  transition: opacity 0.5s;
+  pointer-events: none;
+}
+
+.card.show-title h3 {
+  opacity: 1;
+}
+
+.card.fade-out h3 {
+  opacity: 0;
+}
+
+.card .spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border: 4px solid rgba(255,255,255,0.1);
+  border-top: 4px solid rgba(255,255,255,0.6);
+  border-radius: 50%;
+  width: 50px;
+  height: 50px;
+  animation: spin 1s linear infinite;
+  z-index: 10;
+}
+
+@keyframes spin {
+  0% { transform:translate(-50%,-50%) rotate(0deg); }
+  100% { transform:translate(-50%,-50%) rotate(360deg); }
+}
+
+.collection-row {
+  flex-direction: row;
+  justify-content: space-around;
+  align-items: center;
+  padding: 10px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.collection-row.single-card {
+  flex-direction: column;
+}
+
+.collection-row.single-card .card img,
+.collection-row.single-card .card video {
+  padding: 0;
+}
+
+.collection-row .card {
+  flex: 0 0 32%;
+  height: 80%;
+  margin: 0 5px;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.collection-row.single-card .card {
+  flex: 0 0 100%;
+  height: 100%;
+}
+
+.collection-row.text-ile {
+  background-color: #ededed;
+  padding: 20px;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .collection-row .card { flex: 0 0 48%; height: auto; }
+}
+
+@media (max-width: 600px) {
+  .collection-row .card { flex: 0 0 100%; height: auto; }
+}
+</style>
+</head>
+<body>
+<div class="gallery" id="gallery">
+  <div class="header-card">
+    <h1>Art Collection by @Sermad</h1>
+    <p>Here is <em>some</em> of my art collection. Most pieces minted from fx/hash, with a smaller selection from Art Blocks, Verse, Highlight, C-VERSO & Objkt.</p>
+    <p>I try to create continuity through form, colour or artist. Some pieces may not be present yet.</p>
+    <p>This is a constant W.I.P.</p>
+  </div>
+</div>
+
+<script>
+const API_KEY = "";
+const ADDRESS = "";
+
+function normalizeIPFS(url) { 
+  if (!url) return url;
+  if(url.startsWith("ipfs://")) return "https://ipfs.io/ipfs/" + url.slice(7);
+  return url.replace("i2.seadn", "raw2.seadn");
+}
+
+let mediaObserver, cardObserver, videoObserver;
+
+function createNFTCard(nft){
+  const card = document.createElement("div");
+  card.className = "card";
+
+  let mediaEl, mediaUrl, type;
+  if(nft.display_animation_url){
+    mediaUrl = normalizeIPFS(nft.display_animation_url);
+    if(mediaUrl.match(/\.(png|jpg|jpeg|gif|webp)$/i)) { 
+      mediaEl = document.createElement("img"); 
+      type="media"; 
+    } else if(mediaUrl.match(/\.(mp4|webm|ogg)$/i)){ 
+      mediaEl = document.createElement("video"); 
+      type="media";
+      mediaEl.autoplay=false;
+      mediaEl.muted=true; 
+      mediaEl.loop=true; 
+      mediaEl.playsInline=true; 
+      mediaEl.controls=false;
+    } else { 
+      mediaEl = document.createElement("iframe"); 
+      type="iframe"; 
+    }
+  } else if(nft.image_url){
+    mediaUrl = normalizeIPFS(nft.image_url);
+    mediaEl = document.createElement("img");
+    type="media";
+  } else return null;
+
+  mediaEl.dataset.src = mediaUrl;
+  mediaEl.alt = nft.name || "NFT artwork";
+
+  // Lazy loading for images and iframes
+  if(mediaEl.tagName === "IMG" || mediaEl.tagName === "IFRAME") {
+    mediaEl.loading = "lazy";
+  }
+
+  const spinner = document.createElement("div");
+  spinner.className = "spinner";
+  card.appendChild(spinner);
+
+  const title = document.createElement("h3");
+  title.textContent = nft.name || "Unnamed NFT";
+  card.appendChild(mediaEl);
+  card.appendChild(title);
+  card.dataset.type = type;
+
+  const onMediaLoad = () => {
+    spinner.remove();
+    card.classList.add("loaded");
+  };
+
+  if(mediaEl.tagName === "IMG") mediaEl.addEventListener("load", onMediaLoad);
+  if(mediaEl.tagName === "VIDEO") {
+    mediaEl.addEventListener("loadeddata", onMediaLoad);
+    mediaEl.addEventListener("canplaythrough", onMediaLoad);
+  }
+  if(mediaEl.tagName === "IFRAME") mediaEl.addEventListener("load", onMediaLoad);
+
+  if(mediaObserver) mediaObserver.observe(mediaEl);
+  if(cardObserver) cardObserver.observe(card);
+  if(videoObserver && mediaEl.tagName === "VIDEO") videoObserver.observe(mediaEl);
+
+  return card;
+}
+
+async function loadNFTs(){
+  try {
+    const url = `https://api.opensea.io/api/v2/chain/ethereum/account/${ADDRESS}/nfts?limit=200`;
+    const response = await fetch(url, { headers: { "accept": "application/json", "x-api-key": API_KEY } });
+    const data = await response.json();
+    const gallery = document.getElementById("gallery");
+
+    mediaObserver = new IntersectionObserver((entries, obs)=>{
+      entries.forEach(entry=>{
+        if(entry.isIntersecting){
+          const el = entry.target;
+          if(el.tagName === "VIDEO"){ el.src = el.dataset.src; el.load(); }
+          else if(el.tagName === "IFRAME") el.src = el.dataset.src;
+          else el.src = el.dataset.src;
+          obs.unobserve(el);
+        }
+      });
+    }, { rootMargin: "200px" });
+
+    cardObserver = new IntersectionObserver((entries)=>{
+      entries.forEach(entry=>{
+        if(entry.isIntersecting){
+          const card = entry.target;
+          card.classList.add("visible");
+          card.dataset.visible = true;
+
+          if(card.classList.contains("loaded")){
+            card.classList.add("show-title");
+            setTimeout(() => {
+              card.classList.remove("show-title");
+              card.classList.add("fade-out");
+            }, 2000);
+          }
+        }
+      });
+    }, { threshold: 0.5 });
+
+    videoObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        const video = entry.target;
+        if (entry.isIntersecting && video.classList.contains("loaded")) {
+          document.querySelectorAll("video").forEach(v => { if (v !== video) v.pause(); });
+          video.play();
+        } else {
+          video.pause();
+        }
+      });
+    }, { threshold: 0.5 });
+
+    const collectionMap = new Map();
+    data.nfts.forEach(nft=>{
+      if(
+        nft.name === "⧉ Cube³s #61" || 
+        nft.collection?.toLowerCase() === "lcd-1" || 
+        nft.collection?.toLowerCase() === "pioneer-grails-piano-bar-red"
+      ) return;
+
+      const col = nft.collection || "Unknown Collection";
+      if(!collectionMap.has(col)) collectionMap.set(col, []);
+      collectionMap.get(col).push(nft);
+    });
+
+    const sortedCollections = Array.from(collectionMap.keys()).sort();
+    sortedCollections.forEach(colName=>{
+      const nfts = collectionMap.get(colName);
+
+      if([
+        "agglo-by-leander-herzog",
+        "cubes-by-paul-prudence",
+        "iso-dixfeuille",
+        "thread-by-anna-lucia",
+        "text-ile"
+      ].includes(colName.toLowerCase())){
+        const rowDiv = document.createElement("div");
+        rowDiv.className = "collection-row";
+
+        if(colName.toLowerCase() === "text-ile") rowDiv.classList.add("text-ile");
+        if(nfts.length === 1) rowDiv.classList.add("single-card");
+
+        nfts.forEach(nft=>{
+          const card = createNFTCard(nft);
+          if(card) rowDiv.appendChild(card);
+        });
+
+        gallery.appendChild(rowDiv);
+        return;
+      }
+
+      let mediaCards = [];
+      nfts.forEach(nft=>{
+        const card = createNFTCard(nft);
+        if(!card) return;
+        if(card.dataset.type==="media"){
+          mediaCards.push(card);
+        } else {
+          gallery.appendChild(card);
+        }
+      });
+
+      for(let i=0; i<mediaCards.length; i+=3){
+        const slice = mediaCards.slice(i, i+3);
+        const rowDiv = document.createElement("div");
+        rowDiv.className = "collection-row";
+        if(slice.length===1) rowDiv.classList.add("single-card");
+        slice.forEach(c=>rowDiv.appendChild(c));
+        gallery.appendChild(rowDiv);
+      }
+    });
+  } catch(err) {
+    console.error("Failed to load NFTs:", err);
+    const gallery = document.getElementById("gallery");
+    const errorMsg = document.createElement("p");
+    errorMsg.textContent = "Failed to load NFTs. Please try again later.";
+    errorMsg.style.color = "red";
+    gallery.appendChild(errorMsg);
+  }
+}
+
+function disconnectObservers(){
+  if(mediaObserver) mediaObserver.disconnect();
+  if(cardObserver) cardObserver.disconnect();
+  if(videoObserver) videoObserver.disconnect();
+}
+
+window.addEventListener("beforeunload", disconnectObservers);
+
+loadNFTs();
+</script>
+</body>
+</html>
